@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: reviewx
+      POSTGRES_USER: reviewx
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reviewx -d reviewx"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    restart: unless-stopped
+  studio:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://reviewx:${POSTGRES_PASSWORD}@db:5432/reviewx
+      RUNNER_URL: http://runner:9090
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["state:/data"]
+    depends_on:
+      db: {condition: service_healthy}
+      runner: {condition: service_started}
+    restart: unless-stopped
+  sandbox-image:
+    image: reviewx-sandbox:local
+    build: {context: ., dockerfile: runner/Sandbox.Dockerfile}
+    entrypoint: ["python", "-V"]
+    network_mode: none
+  runner:
+    build: {context: ., dockerfile: runner/Dockerfile}
+    environment:
+      RUNNER_SECRET: ${RUNNER_SECRET:?Set RUNNER_SECRET in .env}
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    depends_on:
+      sandbox-image: {condition: service_completed_successfully}
+    restart: unless-stopped
+volumes:
+  postgres:
+  state:
