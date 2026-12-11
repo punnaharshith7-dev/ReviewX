@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import html
 import io
 import json
 import os
@@ -150,8 +151,40 @@ def send_email(recipient, subject, body):
         raise RuntimeError("Email delivery is not configured on this ReviewX server.")
     port=int(os.getenv("SMTP_PORT","587"))
     message=EmailMessage();message["From"]=sender;message["To"]=recipient
-    message["Subject"]=re.sub(r"[\r\n]+"," ",subject)[:160]
-    message.set_content(body[:10000])
+    clean_subject=re.sub(r"[\r\n]+"," ",subject)[:160]
+    clean_body=body[:10000]
+    message["Subject"]=clean_subject
+    message.set_content(clean_body)
+    paragraphs="".join(
+        f'<p style="margin:0 0 14px;color:#d6d0c8;font:15px/1.7 Arial,sans-serif">{html.escape(part)}</p>'
+        for part in clean_body.splitlines() if part.strip()
+    )
+    code_match=re.search(r"\b(\d{6})\b",clean_body) if "verif" in clean_subject.lower() else None
+    code_block=(
+        '<div style="margin:24px 0;padding:20px 16px;border:1px solid #543023;border-radius:12px;'
+        'background:#211713;text-align:center"><div style="color:#ff7652;font:700 11px/1.4 Arial,sans-serif;'
+        'letter-spacing:2px">YOUR VERIFICATION CODE</div>'
+        f'<div style="margin-top:8px;color:#fff7ed;font:700 34px/1.2 Consolas,monospace;letter-spacing:8px">{code_match.group(1)}</div></div>'
+    ) if code_match else ""
+    preheader=html.escape(clean_body.splitlines()[0][:140] if clean_body.splitlines() else clean_subject)
+    html_body=(
+        '<!doctype html><html><body style="margin:0;padding:0;background:#100f0e">'
+        '<div style="display:none;max-height:0;overflow:hidden;opacity:0">'+preheader+'</div>'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#100f0e;padding:32px 12px">'
+        '<tr><td align="center"><table role="presentation" width="600" cellspacing="0" cellpadding="0" '
+        'style="max-width:600px;width:100%;background:#191715;border:1px solid #39332e;border-radius:16px;overflow:hidden">'
+        '<tr><td style="height:4px;background:#ff6542;font-size:0;line-height:0">&nbsp;</td></tr>'
+        '<tr><td style="padding:26px 30px 8px"><div style="color:#f8f4ee;font:700 22px/1 Arial,sans-serif;letter-spacing:-1px">'
+        '◉ Review<span style="color:#ff6542">X</span></div><div style="margin-top:28px;color:#ff7652;font:700 10px/1.4 Arial,sans-serif;letter-spacing:2px">'
+        'REVIEWX WORKSPACE</div><h1 style="margin:8px 0 20px;color:#fff8f0;font:700 26px/1.2 Arial,sans-serif">'
+        +html.escape(clean_subject.replace("ReviewX · ",""))+
+        '</h1><div style="padding:18px 18px 4px;background:#211f1c;border:1px solid #39332e;border-radius:12px">'
+        +code_block+paragraphs+
+        '</div><p style="margin:22px 0 0;color:#9d968d;font:12px/1.6 Arial,sans-serif">If you did not expect this message, you can ignore it. Keep verification codes private.</p>'
+        '</td></tr><tr><td style="padding:22px 30px;border-top:1px solid #39332e;color:#817970;font:11px/1.5 Arial,sans-serif">'
+        'ReviewX · Pull request intelligence</td></tr></table></td></tr></table></body></html>'
+    )
+    message.add_alternative(html_body,subtype="html")
     username=os.getenv("SMTP_USERNAME","").strip()
     # Gmail displays app passwords in groups separated by spaces. Those
     # visual separators must be removed before SMTP AUTH.

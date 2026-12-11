@@ -81,6 +81,20 @@ The API passes an archive pinned to the reviewed SHA to a separate internal runn
 
 The sandbox image includes Python/pytest, Node/npm, Go, Rust/Cargo, Java/Maven, Ruby, PHP/Composer, and .NET SDK 8 and 10. Automatic detection inspects common manifests and runs available tests; lint and formatting tools include Ruff, ESLint, Prettier, go vet/gofmt, rustfmt, and language syntax checks. Type checks include mypy and TypeScript. The offline security scan checks common risky code patterns, exposed-secret patterns, and dependency manifests for floating versions and direct URL sources; it does not use a live CVE database. Repository-specific packages must already be present in the image or source archive. Test runs never install pull-request dependencies from the network; unavailable checks and dependency errors are shown in the result summary.
 
+## Deploy to Vercel
+
+The repository includes Vercel's FastAPI entrypoint and build configuration. Vercel builds the React client, serves its static files through the CDN, and runs FastAPI as a Python Function. Vercel does not deploy `compose.yaml`, PostgreSQL, or the Docker-based test runner as Compose services.
+
+1. Import this Git repository in Vercel with the repository root as the project root. The build script in `pyproject.toml` installs the frontend dependencies and builds `frontend/dist`.
+2. Create a persistent PostgreSQL database (Neon works) and add its connection URL as `DATABASE_URL`. Use the pooled connection URL and either the `postgresql://` or `postgres://` form; ReviewX converts it to the installed psycopg driver.
+3. Add `REVIEWX_KEY` as a stable Fernet key. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Do not rotate it casually: saved GitHub tokens, AI settings, webhooks, and notification addresses are encrypted with it.
+4. Set `APP_ORIGIN` to the final HTTPS deployment URL. For GitHub OAuth, set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, and register `<APP_ORIGIN>/api/auth/callback` as the callback URL.
+5. Add optional `LLM_API_KEY`, `GITHUB_WEBHOOK_SECRET`, and SMTP settings in Vercel's Environment Variables. Redeploy after changing them.
+
+Vercel Functions do not have a persistent local filesystem, so Vercel startup requires both `DATABASE_URL` and `REVIEWX_KEY`; SQLite and a generated local key are intentionally rejected there. The Docker sandbox runner cannot run inside the FastAPI Function. To enable PR test execution, deploy the existing runner on a separate isolated Docker host and configure `RUNNER_URL` and `RUNNER_SECRET`; without it, ReviewX still supports review and codebase-analysis features, while sandbox test execution reports unavailable. Keep the runner private, HTTPS-protected, and restricted to the ReviewX API.
+
+Vercel Functions also cap request bodies at 4.5 MB. The current ZIP upload analyzer accepts larger files locally (up to 24 MiB), so Vercel will reject ZIP uploads larger than the platform request limit before ReviewX can analyze them. GitHub repository analysis does not use this ZIP upload path.
+
 ## Local development
 
 Python 3.12+ and Node 22.12+ are recommended. For a single-process preview, run the following commands from the project root.

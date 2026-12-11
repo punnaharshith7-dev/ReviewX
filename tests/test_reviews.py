@@ -147,3 +147,27 @@ def test_device_sessions_email_verification_and_alerts(studio,monkeypatch):
     assert len(devices)==2 and sum(x["current"] for x in devices)==1
     assert studio.delete("/api/devices/"+first).is_success
     assert len(studio.get("/api/devices").json()["items"])==1
+
+
+def test_email_is_branded_html_with_plain_text_fallback(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST","smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM","ReviewX <reviewx@example.test>")
+    monkeypatch.setenv("SMTP_PORT","587")
+    monkeypatch.setenv("SMTP_USERNAME","reviewx@example.test")
+    monkeypatch.setenv("SMTP_PASSWORD","abcd efgh ijkl mnop")
+    sent=[];auth=[]
+    class FakeSMTP:
+        def __init__(self,*args,**kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self,*args): pass
+        def ehlo(self): pass
+        def starttls(self,**kwargs): pass
+        def login(self,user,password): auth.append((user,password))
+        def send_message(self,message): sent.append(message)
+    monkeypatch.setattr(main.smtplib,"SMTP",FakeSMTP)
+    main.send_email("pilot@example.test","Verify your ReviewX email","Your code is 812304. <script>")
+    assert auth==[("reviewx@example.test","abcdefghijklmnop")]
+    parts={part.get_content_type():part.get_content() for part in sent[0].walk() if not part.is_multipart()}
+    assert "Your code is 812304" in parts["text/plain"]
+    assert "812304" in parts["text/html"] and "ReviewX" in parts["text/html"]
+    assert "&lt;script&gt;" in parts["text/html"]
