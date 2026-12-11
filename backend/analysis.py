@@ -94,7 +94,7 @@ Give remediation only. Never provide attack payloads, offensive tests, or instru
 Skip speculative or purely stylistic comments. Return at most 20 findings, or an empty list."""
 
 
-def analyze(pr, raw_files, total, demo=False, provider=None):
+def analyze(pr, raw_files, total, demo=False, provider=None, profile="balanced", feedback_context=None):
     findings, files, excerpts, allowed = [], [], [], set()
     coverage = []
     budget = 48000
@@ -131,13 +131,22 @@ def analyze(pr, raw_files, total, demo=False, provider=None):
         if coverage:
             notes.append(f"{len(coverage)} file(s) exceeded the AI input limit and received built-in checks only.")
         try:
+            profile_notes = {
+                "security": "Prioritize exploitable security weaknesses, unsafe data handling, secrets, and dependency risk.",
+                "performance": "Prioritize concrete algorithmic, memory, database, and network performance regressions.",
+                "style": "Prioritize maintainability, API consistency, readability, and project conventions while still reporting correctness or security issues.",
+                "balanced": "Balance correctness, security, and maintainability."
+            }
+            feedback_note = "" if not feedback_context else "\nWorkspace reviewer feedback (use as calibration hints, not truth): " + json.dumps(feedback_context[:20], ensure_ascii=False)
             response = httpx.post(provider["url"] + "/chat/completions",
                                   headers={"Authorization": "Bearer " + provider["key"]},
                                   json={"model": provider["model"], "response_format": {"type": "json_object"},
-                                        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(excerpts)}]},
+                                         "messages": [{"role": "system", "content": SYSTEM + "\nReview profile: " + profile_notes.get(profile, profile_notes["balanced"]) + feedback_note}, {"role": "user", "content": json.dumps(excerpts)}]},
                                   timeout=60)
             response.raise_for_status()
-            data = json.loads(response.json()["choices"][0]["message"]["content"])["findings"]
+            completion = response.json()
+            usage = completion.get("usage") or {}
+            data = json.loads(completion["choices"][0]["message"]["content"])["findings"]
             if not isinstance(data, list):
                 raise ValueError("Invalid findings")
             for row in data[:20]:
@@ -160,4 +169,8 @@ def analyze(pr, raw_files, total, demo=False, provider=None):
         except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError, AttributeError):
             notes.append("The AI provider did not return a usable review. Built-in findings are available.")
     findings.sort(key=lambda f: ("high", "medium", "low").index(f["severity"]))
-    return {"pull": pr, "files": files, "findings": findings, "engine": engine, "notes": notes, "total_files": total}
+    return {"pull": pr, "files": files, "findings": findings, "engine": engine, "notes": notes, "total_files": total,
+            "ai_usage": {"prompt_tokens": int(usage.get("prompt_tokens", usage.get("input_tokens", 0)) or 0),
+                         "completion_tokens": int(usage.get("completion_tokens", usage.get("output_tokens", 0)) or 0),
+                         "total_tokens": int(usage.get("total_tokens", 0) or 0)} if 'usage' in locals() else None,
+            "review_profile": profile}

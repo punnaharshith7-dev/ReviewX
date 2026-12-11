@@ -50,6 +50,17 @@ class Login(Base):
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class DeviceSession(Base):
+    __tablename__ = "device_sessions"
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(100), index=True)
+    label: Mapped[str] = mapped_column(String(180), default="Unknown device")
+    user_agent: Mapped[str] = mapped_column(String(500), default="")
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+    last_seen: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()), index=True)
+    expires: Mapped[int] = mapped_column(Integer)
+
+
 class Review(Base):
     __tablename__ = "reviews"
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: secrets.token_hex(12))
@@ -67,6 +78,17 @@ class Setting(Base):
     __tablename__ = "settings"
     owner: Mapped[str] = mapped_column(String(100), primary_key=True)
     values: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class AuditEntry(Base):
+    __tablename__ = "audit_entries"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: secrets.token_hex(12))
+    owner: Mapped[str] = mapped_column(String(100), index=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    action: Mapped[str] = mapped_column(String(80), index=True)
+    resource: Mapped[str] = mapped_column(String(250), default="")
+    detail: Mapped[str] = mapped_column(String(500), default="")
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()), index=True)
 
 
 def digest(value):

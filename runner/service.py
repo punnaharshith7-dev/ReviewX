@@ -1,4 +1,5 @@
 import os
+import json
 import re
 import secrets
 import subprocess
@@ -39,9 +40,10 @@ def execute(suite, archive):
         nonlocal truncated
         with child.stdout:
             for block in iter(lambda: child.stdout.read(8192), b""):
-                room = 32000 - len(output)
-                output.extend(block[:room])
-                truncated |= len(block) > room
+                room = 200000 - len(output)
+                if room > 0:
+                    output.extend(block[:room])
+                truncated |= len(block) > max(0, room)
 
     writer = threading.Thread(target=feed, daemon=True)
     reader = threading.Thread(target=drain, daemon=True)
@@ -51,7 +53,7 @@ def execute(suite, archive):
         code = child.wait(timeout=70)
         if code == 125:
             raise HTTPException(503, "Docker could not start a test container.")
-        status = "passed" if code == 0 else "no tests" if suite == "python" and code == 5 else "failed"
+        status = "passed" if code == 0 else "failed"
     except subprocess.TimeoutExpired:
         status, code = "timed out", None
     finally:
@@ -64,10 +66,17 @@ def execute(suite, archive):
         writer.join(timeout=2)
         reader.join(timeout=2)
     log = output.decode(errors="replace")
-    if suite == "node" and code == 0 and re.search(r"(?:#|ℹ)\s*tests\s+0\b", log):
-        status = "no tests"
+    try:
+        result = json.loads(log.splitlines()[-1])
+        status = result.get("status", status)
+        checks = result.get("checks", [])
+        summary = result.get("summary", {})
+        log = "\n\n".join(f"[{row.get('status','unknown').upper()}] {row.get('name','Check')}: {row.get('summary','')}\n{row.get('output','')}".rstrip() for row in checks)
+    except (json.JSONDecodeError, IndexError, AttributeError):
+        checks, summary = [], {}
     return {"status": status, "suite": suite, "seconds": round(time.monotonic() - start, 1),
-            "exit_code": code, "output": log + ("\n[output truncated]" if truncated else "")}
+            "exit_code": code, "summary": summary, "checks": checks,
+            "output": log + ("\n[output truncated]" if truncated else "")}
 
 
 @app.post("/test/{suite}")
@@ -75,7 +84,7 @@ async def run(suite: str, request: Request, authorization: str = Header("")):
     key = os.getenv("RUNNER_SECRET")
     if not key or not secrets.compare_digest(authorization, "Bearer " + key):
         raise HTTPException(403)
-    if suite not in ("python", "node"):
+    if suite not in ("auto", "python", "node", "go", "rust", "java", "dotnet", "ruby", "php", "lint", "types", "security"):
         raise HTTPException(422)
     if not slots.acquire(blocking=False):
         raise HTTPException(429)

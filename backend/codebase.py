@@ -1,5 +1,7 @@
 import io
+import json
 import re
+import tarfile
 import zipfile
 from collections import Counter
 from pathlib import PurePosixPath
@@ -35,6 +37,41 @@ def findings(path,text,lang):
         found.extend({"path":str(path),"line":n,"category":c,"severity":v,"title":t,"fix":f} for c,v,t,f in tests)
     return found
 
+def dependency_findings(path,text):
+    found=[];name=path.name.lower()
+    def add(line,title,fix): found.append({"path":str(path),"line":line,"category":"Supply chain","severity":"Medium","title":title,"fix":fix})
+    if name.startswith("requirements") and name.endswith(".txt"):
+        for n,line in enumerate(text.splitlines(),1):
+            value=line.strip()
+            if not value or value.startswith(("#","-")): continue
+            if re.search(r"(?i)(git\+|https?://|\s@\s*https?://)",value): add(n,"Dependency is installed from a direct URL","Prefer a reviewed package index release and lock its resolved version and hash." )
+            elif not re.search(r"(?:===|==|~=|>=|<=|!=|>|<)",value): add(n,"Dependency version is not constrained","Pin dependencies in a lock file so installs resolve to reviewed versions." )
+    elif name=="package.json":
+        try:
+            package=json.loads(text)
+            for section in ("dependencies","devDependencies","optionalDependencies"):
+                for package_name,version in (package.get(section,{}) or {}).items():
+                    if isinstance(version,str) and (version in {"*","latest"} or re.search(r"(?i)^(?:git\+|https?://)",version)):
+                        match=re.search(r"[\"']"+re.escape(package_name)+r"[\"']\s*:\s*[\"']"+re.escape(str(version))+r"[\"']",text)
+                        add(text.count("\n",0,match.start())+1 if match else 1,"Dependency uses a floating or direct URL version","Use a reviewed registry release and commit the package lock file." )
+        except (json.JSONDecodeError,AttributeError,TypeError): pass
+    elif name=="cargo.toml":
+        for n,line in enumerate(text.splitlines(),1):
+            if re.search(r"(?i)^\s*(?:git|branch|rev)\s*=",line): add(n,"Rust dependency uses a mutable Git reference","Prefer a registry release or pin the Git dependency to an immutable commit." )
+    elif name=="gemfile":
+        for n,line in enumerate(text.splitlines(),1):
+            if re.search(r"(?i)\bgit\s*:",line) or re.search(r"(?i)source\s+['\"]http://",line): add(n,"Ruby dependency uses a direct or insecure source","Use HTTPS and a reviewed released package version." )
+    elif name=="composer.json":
+        try:
+            package=json.loads(text)
+            for section in ("require","require-dev"):
+                for package_name,version in (package.get(section,{}) or {}).items():
+                    if isinstance(version,str) and (version=="*" or version.lower().startswith("dev-") or "http://" in version.lower()):
+                        match=re.search(r"[\"']"+re.escape(package_name)+r"[\"']\s*:\s*[\"']"+re.escape(str(version))+r"[\"']",text)
+                        add(text.count("\n",0,match.start())+1 if match else 1,"PHP dependency uses a floating or development version","Pin a reviewed stable release and commit composer.lock." )
+        except (json.JSONDecodeError,AttributeError,TypeError): pass
+    return found
+
 def inspect(entries):
     count=total=blank=comments=todo=0
     languages=Counter(); extensions=Counter(); folders=Counter(); rows=[]; largest=[]; issues=[]
@@ -57,6 +94,7 @@ def inspect(entries):
         largest.append({"path":str(path),"lines":n,"bytes":len(data)})
         todo+=len(re.findall(r"\b(TODO|FIXME|XXX)\b",text,re.I))
         if lang: issues.extend(findings(path,text,lang))
+        issues.extend(dependency_findings(path,text))
         if n>=500: issues.append({"path":str(path),"line":1,"category":"Maintainability","severity":"Medium","title":"Large source file","fix":"Consider separating distinct responsibilities into smaller modules."})
         longest=max((len(x.encode("utf-8")) for x in lines),default=0)
         if longest>160: issues.append({"path":str(path),"line":1,"category":"Maintainability","severity":"Low","title":"Long source line","fix":"Consider formatting this line for easier review."})
@@ -87,4 +125,24 @@ def analyze_zip(data,filename):
                 entries.append((key,archive.read(item)))
     except (zipfile.BadZipFile,RuntimeError): raise HTTPException(422,"ZIP is damaged or uses unsupported compression.")
     report=inspect(entries); report.update({"source":"zip","archive_name":PurePosixPath(filename).name[:120]})
+    return report
+
+
+def analyze_tarball(data, filename):
+    """Analyze a GitHub source archive using the same bounded scanner as ZIP uploads."""
+    if len(data)>MAX_ARCHIVE: raise HTTPException(413,"Repository archive exceeds the 24 MiB analysis limit.")
+    entries=[]
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as archive:
+            for item in archive:
+                if not item.isfile(): continue
+                path=PurePosixPath(item.name)
+                if path.is_absolute() or ".." in path.parts: raise HTTPException(422,"Repository archive contains an unsafe file path.")
+                if len(entries)>=MAX_FILES: raise HTTPException(413,"Repository contains more than 4000 files.")
+                if item.size>MAX_FILE or any(p.lower() in SKIP for p in path.parts[:-1]): continue
+                if not lang_for(path) and path.suffix.lower() not in {".txt",".log",".csv"} and path.name.lower() not in {".gitignore",".gitattributes",".editorconfig",".dockerignore",".env.example",".npmrc",".nvmrc"}: continue
+                source=archive.extractfile(item)
+                if source: entries.append(("/".join(path.parts[1:]),source.read(MAX_FILE+1)))
+    except (tarfile.TarError, OSError): raise HTTPException(422,"GitHub returned a damaged or unsupported source archive.")
+    report=inspect(entries); report.update({"source":"github","archive_name":PurePosixPath(filename).name[:120]})
     return report

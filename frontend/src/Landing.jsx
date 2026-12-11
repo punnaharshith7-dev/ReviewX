@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Activity, Aperture, AudioLines, Braces, Check, CirclePlay, CodeXml, Crosshair, FileCode2, FlaskConical, Focus, Github, GitPullRequest, Layers3, LockKeyhole, Menu, MessageSquareCode, Play, RotateCcw, ScanLine, ShieldCheck, Terminal, X } from 'lucide-react'
 import { Brand } from './ui'
+import DepthSwarm from './components/DepthSwarm'
+import TextEngine from 'spring-text-engine'
 
 const scenes = [
   { label: 'The review lens', cue: 'PULL REQUEST INTELLIGENCE', first: 'See it before', last: 'you merge.', description: 'An AI code reviewer for GitHub. Catch bugs, surface security risks, and test suggested fixes before your next merge.' },
@@ -35,9 +37,29 @@ export default function Landing({ enter, openFilm, playFilm, finishFilm, message
   const [scene, setScene] = useState(0)
   const [example, setExample] = useState(0)
   const [menu, setMenu] = useState(false)
+  const landingRef=useRef(null)
   const current = scenes[scene], sample = examples[example]
+  const swarmRef=useRef(null)
+  useEffect(()=>{if(scene>0)swarmRef.current?.next()},[scene])
+  useEffect(()=>{
+    if(openFilm || window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+    const timer=window.setInterval(()=>setScene(previous=>(previous+1)%scenes.length),6500)
+    return()=>window.clearInterval(timer)
+  },[openFilm,scene])
+  useEffect(()=>{
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
+    let frame=0,px=0,py=0
+    const paint=()=>{
+      cancelAnimationFrame(frame)
+      frame=requestAnimationFrame(()=>{const hero=landingRef.current?.querySelector('.hero-art');if(!hero)return;const bounds=hero.getBoundingClientRect();const progress=Math.max(0,Math.min(1,(innerHeight-bounds.top)/(innerHeight+bounds.height)));hero.style.setProperty('--parallax-x',px+'px');hero.style.setProperty('--parallax-y',(py+progress*16-8)+'px')})
+    }
+    const pointer=event=>{px=Math.round((event.clientX/innerWidth-.5)*14);py=Math.round((event.clientY/innerHeight-.5)*9);paint()}
+    const scroll=()=>paint()
+    window.addEventListener('pointermove',pointer,{passive:true});window.addEventListener('scroll',scroll,{passive:true});paint()
+    return()=>{cancelAnimationFrame(frame);window.removeEventListener('pointermove',pointer);window.removeEventListener('scroll',scroll)}
+  },[])
   const nav = <><a href="#product" onClick={() => setMenu(false)}>Product</a><a href="#workflow" onClick={() => setMenu(false)}>Workflow</a><button onClick={enter}>Sign in</button></>
-  return <main id="main-content" className="landing">
+  return <main ref={landingRef} id="main-content" className="landing">
     {openFilm && <Opening onFinish={finishFilm}/>}
     <header className="site-header"><div className="site-width header-inner"><Brand/><nav className="desktop-nav" aria-label="Main navigation">{nav}</nav><div className="header-right">
       <button className="button header-cta" onClick={enter}><Github size={16}/> Open studio</button>
@@ -45,10 +67,10 @@ export default function Landing({ enter, openFilm, playFilm, finishFilm, message
     </div></div>{menu && <nav className="mobile-nav" aria-label="Mobile navigation">{nav}</nav>}</header>
     {message && <div className="site-width alert" role="alert">{message}</div>}
     <section className={'hero scene-' + scene} aria-label="ReviewX introduction">
-      <div className="hero-art" aria-hidden="true"/><div className="hero-shade" aria-hidden="true"/>
+      <div className="hero-art" aria-hidden="true"/><div className="hero-swarm" aria-hidden="true"><DepthSwarm pictures={['/aperture.webp','/trace.svg','/chamber.svg']} onEngine={engine=>{swarmRef.current=engine}} settings={{depthSource:'model',background:'#050506',light:'#ffb17c',lightAmount:.2}}/></div><div className="hero-shade" aria-hidden="true"/>
       <div className="site-width hero-inner">
         <div key={scene} className="hero-copy"><div className="eyebrow"><i/>{current.cue}</div>
-          <h1>{current.first}<br/><em>{current.last}</em></h1>
+          <TextEngine tag="h1" mode="always" overflow lineOut={{opacity:0,x:40}} lineIn={{opacity:1,x:0}} lineConfig={{tension:210,friction:26}} lineStagger={80} style={{justifyContent:'flex-start'}} key={scene}>{current.first} {current.last}</TextEngine>
           <p>{current.description}</p><div className="hero-actions"><button className="button orange" onClick={enter}><Github size={18}/> Get started</button>
         </div>
         </div>
@@ -60,17 +82,17 @@ export default function Landing({ enter, openFilm, playFilm, finishFilm, message
       </div>
     </section>
     <div className="capabilities"><div className="site-width cap-grid">{[[GitPullRequest,'GitHub integration'],[ScanLine,'AI code analysis'],[FlaskConical,'Sandbox testing'],[MessageSquareCode,'Inline reviews']].map(([Icon,label]) => <div key={label}><Icon size={20}/><span>{label}</span></div>)}</div></div>
-    <section className="site-width product-section" id="product"><div className="section-head"><div><div className="eyebrow"><Focus size={15}/> THE REVIEW ENGINE</div><h2>Inside the <em>review.</em></h2></div>
+    <section className="site-width product-section" id="product"><div className="section-head"><div><div className="eyebrow"><Focus size={15}/> THE REVIEW ENGINE</div><TextEngine tag="h2" mode="once" overflow lineOut={{opacity:0,x:40}} lineIn={{opacity:1,x:0}} lineConfig={{tension:210,friction:26}} lineStagger={80} style={{justifyContent:'flex-start'}}>Inside the <em>review.</em></TextEngine></div>
       <p>From a changed line to a fix you can act on. Explore a sample finding.</p></div>
       <div className="sample-console"><div className="console-head"><span><span className="lamp"/> Review inspector</span><span className="mono subdued">SAMPLE PR #128</span></div>
         <div className="sample-tabs" role="group" aria-label="Sample finding category">{examples.map(({tab, icon: Icon}, i) => <button key={tab} aria-pressed={example === i} className={example===i ? 'active' : ''} onClick={() => setExample(i)}><Icon size={16}/>{tab}</button>)}</div>
         <div className="sample-body"><div className="sample-code"><div className="code-path"><FileCode2 size={15}/>{sample.file}</div><div className="code-line minus"><span>−</span><code>{sample.code}</code></div><div className="code-line plus"><span>+</span><code>{sample.fix}</code></div></div>
-        <div className="sample-finding"><span className={'severity ' + sample.severity.toLowerCase()}>{sample.severity} severity</span><h3>{sample.title}</h3><p>{sample.explanation}</p></div></div></div>
+        <div className="sample-finding"><span className={'severity ' + sample.severity.toLowerCase()}>{sample.severity} severity</span><TextEngine tag="h3" mode="once" overflow lineOut={{opacity:0,x:40}} lineIn={{opacity:1,x:0}} lineConfig={{tension:210,friction:26}} lineStagger={80}>{sample.title}</TextEngine><p>{sample.explanation}</p></div></div></div>
     </section>
-    <section className="workflow" id="workflow"><div className="site-width"><div className="eyebrow"><Layers3 size={15}/> THE WORKFLOW</div><h2>From pull request<br/>to <em>reviewed.</em></h2><div className="workflow-grid">
+    <section className="workflow" id="workflow"><div className="site-width"><div className="eyebrow"><Layers3 size={15}/> THE WORKFLOW</div><TextEngine tag="h2" mode="once" overflow lineOut={{opacity:0,x:40}} lineIn={{opacity:1,x:0}} lineConfig={{tension:210,friction:26}} lineStagger={80} style={{justifyContent:'flex-start'}}>From pull request to <em>reviewed.</em></TextEngine><div className="workflow-grid">
       {[[Github,'Connect a repository','Sign in with GitHub or use a fine-grained token. Pick a repository and an open pull request.'],
         [Crosshair,'Inspect the change','Review findings, examine the diff, and run Python or Node tests against the reviewed commit.'],
-        [GitPullRequest,'Post your review','Choose the findings you want to share and publish them as inline comments on GitHub.']].map(([Icon,title,body]) => <article key={title}><Icon size={28}/><h3>{title}</h3><p>{body}</p></article>)}
+        [GitPullRequest,'Post your review','Choose the findings you want to share and publish them as inline comments on GitHub.']].map(([Icon,title,body]) => <article key={title}><Icon size={28}/><TextEngine tag="h3" mode="once" overflow lineOut={{opacity:0,x:40}} lineIn={{opacity:1,x:0}} lineConfig={{tension:210,friction:26}} lineStagger={80}>{title}</TextEngine><p>{body}</p></article>)}
     </div><button className="button dark" onClick={enter}><Aperture size={18}/> Open review studio</button></div></section>
     <footer className="site-width site-footer"><Brand/><span>AI code review for GitHub</span><button onClick={playFilm}><Play size={13}/> Replay opening</button></footer>
   </main>

@@ -1,0 +1,26 @@
+import type { DepthSwarmSettings } from "../lib/depth-swarm/types";
+export const SETTINGS: DepthSwarmSettings = {
+  "depthSource": "model",
+  "drift": 0.5,
+  "splash": 0.6,
+  "gather": 0.85,
+  "depth": 1,
+  "pointSize": 0.5,
+  "density": 1,
+  "sharpness": 0.85,
+  "track": true,
+  "links": true,
+  "scan": false,
+  "trails": false,
+  "marks": true,
+  "trackers": 8,
+  "travel": "swarm",
+  "travelTime": 2.2,
+  "autoplay": false,
+  "hold": 6,
+  "colorMode": "true",
+  "light": "#f5e6c8",
+  "lightAmount": 0.15,
+  "background": "#050506",
+  "turn": 0.5
+};

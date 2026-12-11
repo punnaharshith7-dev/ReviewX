@@ -113,3 +113,37 @@ def test_sample_sandbox_archive_matches_review():
     with tarfile.open(fileobj=io.BytesIO(main.demo_archive(128)), mode="r:gz") as tar:
         assert b"queue=[]" in tar.extractfile("sample/src/deploy.py").read()
         assert "sample/tests/test_deploy.py" in tar.getnames()
+
+
+def test_device_sessions_email_verification_and_alerts(studio,monkeypatch):
+    identity={"id":991120,"login":"mailpilot"}
+    def handler(request):
+        if request.url.path=="/user": return httpx.Response(200,json=identity)
+        return httpx.Response(200,json={})
+    @contextmanager
+    def client(_):
+        with httpx.Client(transport=httpx.MockTransport(handler),base_url="https://api.github.com") as api:
+            yield api
+    sent=[]
+    monkeypatch.setattr(github,"client",client)
+    monkeypatch.setattr(main,"smtp_ready",lambda:True)
+    monkeypatch.setattr(main,"send_email",lambda to,subject,body:sent.append((to,subject,body)))
+    headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"}
+    assert studio.post("/api/auth/token",json={"token":"email-device-fixture-token"},headers=headers).is_success
+    devices=studio.get("/api/devices").json()["items"]
+    assert len(devices)==1 and devices[0]["current"] and devices[0]["label"]=="Chrome on Windows"
+    assert studio.post("/api/notifications/email/verify",json={"email":"pilot@example.test"}).is_success
+    import re
+    code=re.search(r"\b(\d{6})\b",sent[-1][2]).group(1)
+    result=studio.post("/api/notifications/email/confirm",json={"code":code})
+    assert result.is_success and result.json()["email_verified"]
+    assert studio.put("/api/notifications",json={"email_updates":True,"email_login_alerts":True,"email_account_updates":True}).is_success
+    assert studio.put("/api/profile",json={"display_name":"Pilot","avatar_gender":"neutral","skin_tone":"medium"}).is_success
+    assert sent[-1][0]=="pilot@example.test" and "Profile updated" in sent[-1][1]
+    first=devices[0]["id"]
+    assert studio.post("/api/auth/token",json={"token":"email-device-fixture-token"},headers=headers).is_success
+    assert "New sign-in" in sent[-1][1]
+    devices=studio.get("/api/devices").json()["items"]
+    assert len(devices)==2 and sum(x["current"] for x in devices)==1
+    assert studio.delete("/api/devices/"+first).is_success
+    assert len(studio.get("/api/devices").json()["items"])==1

@@ -11,7 +11,7 @@ import Studio from './Studio'
 import { api, Brand, post, Spinner } from './ui'
 import './styles.css'
 
-function SignIn({ go, onDemo, onSession, busy, error }) {
+function SignIn({ go, onSession, busy, error }) {
   const [oauth, setOauth] = useState(null)
   const [expanded, setExpanded] = useState(false)
   const [value, setValue] = useState('')
@@ -59,7 +59,7 @@ function App() {
   if (path === '/studio') return user
     ? <><a className="skip-link" href="#main-content">Skip to content</a><Studio user={user} updateUser={setUser} home={() => go('/')} signOut={async () => { await post('/logout'); setUser(null); go('/') }}/></>
     : <main id="main-content" className="loading-page">{error ? <><p role="alert">{error}</p><button className="button ghost" onClick={() => location.reload()}>Retry</button></> : <><Spinner/> Opening workspace…</>}</main>
-  if (path === '/signin') return <><a className="skip-link" href="#main-content">Skip to content</a><SignIn go={go} onDemo={demo} onSession={signed} busy={busy} error={error}/></>
+  if (path === '/signin') return <><a className="skip-link" href="#main-content">Skip to content</a><SignIn go={go} onSession={signed} busy={busy} error={error}/></>
   return <><a className="skip-link" href="#main-content">Skip to content</a><Landing enter={() => go(user ? '/studio' : '/signin')} message={error} openFilm={film} playFilm={() => setFilm(true)} finishFilm={finish}/></>
 }
 
